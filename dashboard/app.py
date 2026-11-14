@@ -68,7 +68,7 @@ st.markdown("""
 .kpi-label { color:var(--muted); font-size:12px; margin-top:4px; }
 .alertrow { border:1px solid var(--line); border-radius:9px; padding:10px 12px; margin:7px 0; background:#fff; }
 .muted { color:var(--muted); }
-.stButton > button { border-radius:7px; font-weight:650; }
+.stButton > button, .stDownloadButton > button { border-radius:7px; font-weight:650; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -88,6 +88,21 @@ def post(path, data=None):
     except Exception as e:
         st.error(f"API error: {e}")
         return None
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_image_bytes(url):
+    """Fetches image bytes from the backend API so users can download snapshots."""
+    try:
+        r = requests.get(url, timeout=8)
+        r.raise_for_status()
+        return r.content
+    except Exception:
+        return None
+
+def make_filename(row):
+    trap_id = str(row.get("trap_id", "trap")).replace(" ", "_")
+    ts = str(row.get("captured_at", "capture")).replace("T", "_")[:19].replace(":", "-")
+    return f"{trap_id}_{ts}.jpg"
 
 def get_infestation_level(moth_count, settings_dict):
     base = float(settings_dict.get("threshold", 50))
@@ -279,22 +294,24 @@ elif page == "📸 Image Feed":
         latest = rows[0]
         img_path_raw = latest.get("image_path", "")
         latest_img_url = img_path_raw if img_path_raw.startswith("http") else f"{API_URL}/{img_path_raw.lstrip('/')}"
+        latest_img_bytes = fetch_image_bytes(latest_img_url)
         
         st.markdown("### 🔴 Live Security Snapshot")
         col_live1, col_live2 = st.columns([2, 1])
         with col_live1:
-            try:
-                st.image(latest_img_url, caption=f"Latest Capture - {latest['trap_id']} ({str(latest['captured_at']).replace('T', ' ')[:19]})", use_container_width=True)
-            except Exception:
-                st.warning("Could not load latest image from server.")
+            if latest_img_bytes:
+                st.image(latest_img_bytes, caption=f"Latest Capture - {latest['trap_id']} ({str(latest['captured_at']).replace('T', ' ')[:19]})", use_container_width=True)
+            else:
+                try:
+                    st.image(latest_img_url, caption=f"Latest Capture - {latest['trap_id']} ({str(latest['captured_at']).replace('T', ' ')[:19]})", use_container_width=True)
+                except Exception:
+                    st.warning("Could not load latest image from server.")
         with col_live2:
             st.metric("Detected Moths", latest["moth_count"])
             
-            # Infestation Status Badge
             level = latest.get("infestation_level") or get_infestation_level(latest["moth_count"], settings)
             st.markdown(f"**Infestation Status:** {badge(level)}", unsafe_allow_html=True)
             
-            # AI Confidence mapped to your 93% accuracy threshold rule
             conf_pct, conf_raw = format_ei_confidence(latest.get("confidence", 0))
             st.markdown(f"**AI Confidence:** `{conf_pct:.1f}%` *(score: {conf_raw:.2f})*")
             
@@ -304,20 +321,34 @@ elif page == "📸 Image Feed":
                 st.warning(f"⚠️ Below Accuracy Threshold (93% required). Current: {conf_pct:.1f}%")
             
             st.info("Next scheduled capture in ~2 hours.")
+            
+            if latest_img_bytes:
+                st.download_button(
+                    label="⬇️ Download Snapshot",
+                    data=latest_img_bytes,
+                    file_name=make_filename(latest),
+                    mime="image/jpeg",
+                    key="download_latest",
+                    use_container_width=True
+                )
 
         st.divider()
         st.markdown("### 🗂️ Historical Archives")
-        for row in rows[1:20]:
+        for idx, row in enumerate(rows[1:20]):
             with st.container(border=True):
                 path_raw = row.get("image_path", "")
                 row_img_url = path_raw if path_raw.startswith("http") else f"{API_URL}/{path_raw.lstrip('/')}"
+                row_img_bytes = fetch_image_bytes(row_img_url)
                 
                 a, b = st.columns([2, 1])
                 with a:
-                    try:
-                        st.image(row_img_url, use_container_width=True)
-                    except Exception:
-                        st.info("Image not available from server.")
+                    if row_img_bytes:
+                        st.image(row_img_bytes, use_container_width=True)
+                    else:
+                        try:
+                            st.image(row_img_url, use_container_width=True)
+                        except Exception:
+                            st.info("Image not available from server.")
                 with b:
                     st.subheader(row["trap_id"])
                     st.metric("Moth Count", row["moth_count"])
@@ -331,6 +362,15 @@ elif page == "📸 Image Feed":
                         st.markdown(f"**Confidence:** `{r_pct:.1f}%` ⚠️ *(<93% Threshold)*", unsafe_allow_html=True)
                         
                     st.caption(str(row["captured_at"]).replace("T", " ")[:19])
+                    
+                    if row_img_bytes:
+                        st.download_button(
+                            label="⬇️ Download Image",
+                            data=row_img_bytes,
+                            file_name=make_filename(row),
+                            mime="image/jpeg",
+                            key=f"download_hist_{idx}_{row.get('id', idx)}"
+                        )
     else: 
         st.info("No captures available yet. Waiting for the first upload.")
 
