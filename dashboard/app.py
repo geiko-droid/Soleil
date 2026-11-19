@@ -315,11 +315,6 @@ elif page == "📸 Image Feed":
             conf_pct, conf_raw = format_ei_confidence(latest.get("confidence", 0))
             st.markdown(f"**AI Confidence:** `{conf_pct:.1f}%` *(score: {conf_raw:.2f})*")
             
-            if conf_pct >= 93.0:
-                st.success("✅ Accurate (Confidence ≥ 93%)")
-            else:
-                st.warning(f"⚠️ Below Accuracy Threshold (93% required). Current: {conf_pct:.1f}%")
-            
             st.info("Next scheduled capture in ~2 hours.")
             
             if latest_img_bytes:
@@ -356,10 +351,7 @@ elif page == "📸 Image Feed":
                     st.markdown(f"**Infestation:** {badge(row_level)}", unsafe_allow_html=True)
                     
                     r_pct, r_raw = format_ei_confidence(row.get("confidence", 0))
-                    if r_pct >= 93.0:
-                        st.markdown(f"**Confidence:** `{r_pct:.1f}%` ✅ *(Accurate)*", unsafe_allow_html=True)
-                    else:
-                        st.markdown(f"**Confidence:** `{r_pct:.1f}%` ⚠️ *(<93% Threshold)*", unsafe_allow_html=True)
+                    st.markdown(f"**Confidence:** `{r_pct:.1f}%` *(score: {r_raw:.2f})*")
                         
                     st.caption(str(row["captured_at"]).replace("T", " ")[:19])
                     
@@ -424,7 +416,7 @@ elif page == "⚙️ Settings":
     st.write("")
     st.markdown('<div class="panel"><div class="panel-title">System Information</div><div class="panel-sub">EFSB field monitoring deployment information</div>', unsafe_allow_html=True)
     st.write("**Monitoring Period:** Continuous 24/7 (2-hour interval snapshots)")
-    st.write("**Deployment Location:** Brgy. Wawa, Lumban, Laguna")
+    st.write("**Deployment Location:** Brgy. Wawa, Lumban, Laguna")[cite: 1]
     st.write("**Data Refresh Rate:** Every 2 hours per trap")
     st.write("**Power:** Solar-powered ESP32-CAM")
     st.write("**Monitoring Method:** Pheromone-baited trap + Edge Impulse object detection")
