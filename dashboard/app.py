@@ -416,7 +416,7 @@ elif page == "⚙️ Settings":
     st.write("")
     st.markdown('<div class="panel"><div class="panel-title">System Information</div><div class="panel-sub">EFSB field monitoring deployment information</div>', unsafe_allow_html=True)
     st.write("**Monitoring Period:** Continuous 24/7 (2-hour interval snapshots)")
-    st.write("**Deployment Location:** Brgy. Wawa, Lumban, Laguna")[cite: 1]
+    st.write("**Deployment Location:** Brgy. Wawa, Lumban, Laguna")
     st.write("**Data Refresh Rate:** Every 2 hours per trap")
     st.write("**Power:** Solar-powered ESP32-CAM")
     st.write("**Monitoring Method:** Pheromone-baited trap + Edge Impulse object detection")
