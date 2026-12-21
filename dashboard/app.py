@@ -1,4 +1,5 @@
 import os
+import zipfile
 from pathlib import Path
 from io import BytesIO
 from urllib.parse import quote
@@ -393,7 +394,6 @@ def get_image_bytes(image_path):
     if not filename:
         return None
     try:
-        # Matches FastAPI app.mount("/captured_images", StaticFiles(...))
         url = f"{API_URL}/captured_images/{quote(filename, safe='')}"
         response = requests.get(url, timeout=25, headers={"Cache-Control": "no-cache"})
         response.raise_for_status()
@@ -404,6 +404,34 @@ def get_image_bytes(image_path):
     except requests.RequestException as error:
         st.warning(f"Could not load image: {error}")
         return None
+
+
+def build_images_zip(rows):
+    """Bundle all available captured images in `rows` into an in-memory ZIP."""
+    buffer = BytesIO()
+    added = 0
+    seen = set()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        for row in rows:
+            image_path = row.get("image_path")
+            if not image_path:
+                continue
+            filename = Path(str(image_path)).name
+            if not filename or filename in seen:
+                continue
+            try:
+                url = f"{API_URL}/captured_images/{quote(filename, safe='')}"
+                response = requests.get(url, timeout=25, headers={"Cache-Control": "no-cache"})
+                response.raise_for_status()
+                if response.content:
+                    trap_id = str(row.get("trap_id", "TRAP")).replace(" ", "_")
+                    zf.writestr(f"{trap_id}_{filename}", response.content)
+                    seen.add(filename)
+                    added += 1
+            except requests.RequestException:
+                continue
+    buffer.seek(0)
+    return buffer.getvalue(), added
 
 
 def display_original_image(image_data, caption, key_prefix, image_path=None):
@@ -795,8 +823,35 @@ elif page == "Threat Alerts":
 elif page == "Image Feed":
     render_topbar("CCTV Trap Feed", "Original uncompressed camera captures and moth analysis")
     trap_options = ["All Traps"] + sorted({str(t.get("trap_id")) for t in traps if t.get("trap_id")})
-    trap = st.selectbox("Select Trap Unit", trap_options)
+    filter_col, zip_col = st.columns([2, 1])
+    with filter_col:
+        trap = st.selectbox("Select Trap Unit", trap_options)
     rows = [item for item in captures if trap == "All Traps" or item.get("trap_id") == trap]
+
+    with zip_col:
+        st.write("")
+        st.write("")
+        if rows:
+            if st.button(f"Prepare ZIP of All Images ({len(rows)})", use_container_width=True):
+                with st.spinner("Bundling original images into ZIP..."):
+                    zip_bytes, count = build_images_zip(rows)
+                    st.session_state["zip_data"] = zip_bytes
+                    st.session_state["zip_count"] = count
+                    st.session_state["zip_trap"] = trap
+
+            if st.session_state.get("zip_data") and st.session_state.get("zip_trap") == trap:
+                if st.session_state.get("zip_count", 0) > 0:
+                    safe_name = trap.lower().replace(" ", "_")
+                    st.download_button(
+                        f"Download ZIP ({st.session_state['zip_count']} images)",
+                        data=st.session_state["zip_data"],
+                        file_name=f"efsb_images_{safe_name}.zip",
+                        mime="application/zip",
+                        use_container_width=True,
+                        key=f"download_all_zip_{safe_name}",
+                    )
+                else:
+                    st.warning("No images could be downloaded for the ZIP.")
 
     if rows:
         latest = rows[0]
@@ -921,7 +976,6 @@ elif page == "Settings":
     st.write("")
     if st.button("Save Settings", type="primary"):
         try:
-            # Matches FastAPI's await request.form() on POST /api/settings
             response = requests.post(
                 API_URL + "/api/settings",
                 data={
