@@ -2,8 +2,9 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
+import requests
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -18,6 +19,18 @@ DB_PATH = DATA_DIR / "efsb.db"
 
 IMAGE_DIR.mkdir(parents=True, exist_ok=True)
 SERVER_START_TIME = datetime.now(timezone.utc)
+
+# ---------------------------------------------------------------------------
+# Edge Impulse Configuration (set these in Render -> Environment)
+# ---------------------------------------------------------------------------
+# EI_API_URL: Optional HTTP inference endpoint (e.g., from Edge Impulse Studio / hosted runner)
+# EI_API_KEY: Optional API key if your Edge Impulse endpoint requires x-api-key
+# TARGET_LABEL: Exact label name trained in Edge Impulse (case-sensitive)
+# CONFIDENCE_THRESHOLD: Set to 0.55 for testing, tune based on Model Testing results
+EI_API_URL = os.getenv("EI_API_URL", "").strip()
+EI_API_KEY = os.getenv("EI_API_KEY", "").strip()
+TARGET_LABEL = os.getenv("TARGET_LABEL", "EFSB_moth").strip()
+CONFIDENCE_THRESHOLD = float(os.getenv("CONFIDENCE_THRESHOLD", "0.55"))
 
 app = FastAPI(title="EFSB Monitoring API")
 
@@ -128,11 +141,73 @@ def classify_infestation(moth_count: int, cfg: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Edge Impulse Inference Helper
+# ---------------------------------------------------------------------------
+def run_edge_impulse_inference(
+    image_bytes: bytes, filename: str
+) -> Tuple[Optional[int], Optional[float], str]:
+    """
+    Sends the captured image to an Edge Impulse HTTP inference endpoint if configured.
+    Returns (moth_count, avg_confidence, processing_mode).
+    Returns (None, None, "direct") if EI_API_URL is not set or inference fails.
+    """
+    if not EI_API_URL:
+        return None, None, "direct"
+
+    headers = {}
+    if EI_API_KEY:
+        headers["x-api-key"] = EI_API_KEY
+
+    try:
+        resp = requests.post(
+            EI_API_URL,
+            files={"file": (filename, image_bytes, "image/jpeg")},
+            headers=headers,
+            timeout=20,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        print("RAW EDGE IMPULSE RESPONSE:", data)
+
+        # Standard Edge Impulse object detection JSON structure
+        boxes = (
+            data.get("result", {}).get("bounding_boxes")
+            or data.get("bounding_boxes")
+            or []
+        )
+
+        matched_confidences = []
+        for box in boxes:
+            label = str(box.get("label", ""))
+            score = float(box.get("value", box.get("confidence", 0.0)))
+            if score >= CONFIDENCE_THRESHOLD and (
+                not TARGET_LABEL or label.lower() == TARGET_LABEL.lower()
+            ):
+                matched_confidences.append(score)
+
+        count = len(matched_confidences)
+        avg_conf = (
+            round((sum(matched_confidences) / count) * 100.0, 2) if count > 0 else 0.0
+        )
+        return count, avg_conf, "edge_impulse"
+
+    except Exception as exc:
+        print("EDGE IMPULSE INFERENCE ERROR:", exc)
+        return None, None, "direct_error"
+
+
+# ---------------------------------------------------------------------------
 # Health Check
 # ---------------------------------------------------------------------------
 @app.get("/")
 def root():
-    return {"status": "ok", "service": "EFSB Monitoring API"}
+    return {
+        "status": "ok",
+        "service": "EFSB Monitoring API",
+        "edge_impulse_configured": bool(EI_API_URL),
+        "confidence_threshold": CONFIDENCE_THRESHOLD,
+        "target_label": TARGET_LABEL,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -165,9 +240,20 @@ async def upload_capture(
     with open(save_path, "wb") as f:
         f.write(contents)
 
+    # Run Edge Impulse inference if EI_API_URL is configured; otherwise keep incoming values
+    ei_count, ei_conf, ei_mode = run_edge_impulse_inference(contents, filename)
+    if ei_count is not None:
+        final_count = ei_count
+        final_confidence = ei_conf
+        final_mode = ei_mode
+    else:
+        final_count = int(moth_count or 0)
+        final_confidence = float(confidence or 0.0)
+        final_mode = processing_mode or ei_mode
+
     with get_db() as conn:
         cfg = get_settings_dict(conn)
-        infestation_level = classify_infestation(int(moth_count or 0), cfg)
+        infestation_level = classify_infestation(final_count, cfg)
 
         # Upsert trap info
         conn.execute(
@@ -194,10 +280,10 @@ async def upload_capture(
             (
                 trap_id,
                 filename,
-                int(moth_count or 0),
-                float(confidence or 0.0),
+                final_count,
+                final_confidence,
                 infestation_level,
-                processing_mode or "direct",
+                final_mode,
                 timestamp_str,
             ),
         )
@@ -207,7 +293,7 @@ async def upload_capture(
             severity = "critical" if infestation_level == "Critical" else "warning"
             message = (
                 f"{infestation_level} infestation detected: "
-                f"{int(moth_count or 0)} moths in {trap_id}."
+                f"{final_count} moths in {trap_id}."
             )
             conn.execute(
                 """
@@ -224,7 +310,9 @@ async def upload_capture(
         "filename": filename,
         "image_url": f"/captured_images/{filename}",
         "trap_id": trap_id,
-        "moth_count": int(moth_count or 0),
+        "moth_count": final_count,
+        "confidence": final_confidence,
+        "processing_mode": final_mode,
         "infestation_level": infestation_level,
         "captured_at": timestamp_str,
     }
