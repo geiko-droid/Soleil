@@ -7,6 +7,7 @@ from typing import Optional, Tuple
 import requests
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 # ---------------------------------------------------------------------------
@@ -197,17 +198,210 @@ def run_edge_impulse_inference(
 
 
 # ---------------------------------------------------------------------------
-# Health Check
+# Health Check & Aesthetic Status Page
 # ---------------------------------------------------------------------------
-@app.get("/")
+@app.get("/", response_class=HTMLResponse)
 def root():
-    return {
-        "status": "ok",
-        "service": "EFSB Monitoring API",
-        "edge_impulse_configured": bool(EI_API_URL),
-        "confidence_threshold": CONFIDENCE_THRESHOLD,
-        "target_label": TARGET_LABEL,
-    }
+    ei_badge = (
+        '<span class="pill ok">Configured</span>'
+        if EI_API_URL
+        else '<span class="pill warn">Not Configured</span>'
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Soleil — EFSB Monitoring API</title>
+  <style>
+    :root {{
+      --bg: #0f172a;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --emerald: #10b981;
+      --emerald-bg: rgba(16, 185, 129, 0.14);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.14);
+    }}
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: radial-gradient(circle at top, #1e293b 0%, #0f172a 65%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }}
+    .card {{
+      width: 100%;
+      max-width: 560px;
+      background: rgba(30, 41, 59, 0.88);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 32px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(10px);
+    }}
+    .header {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 24px;
+    }}
+    .brand {{
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }}
+    .logo {{
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #10b981, #059669);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 18px rgba(16, 185, 129, 0.3);
+    }}
+    h1 {{ font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }}
+    .sub {{ font-size: 13px; color: var(--muted); margin-top: 2px; }}
+    .pill {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }}
+    .pill.ok {{
+      background: var(--emerald-bg);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }}
+    .pill.warn {{
+      background: var(--amber-bg);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }}
+    .dot {{
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25);
+    }}
+    .rows {{
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 0;
+      margin-bottom: 24px;
+    }}
+    .row {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 11px 0;
+      font-size: 14px;
+    }}
+    .row:not(:last-child) {{
+      border-bottom: 1px solid rgba(51, 65, 85, 0.55);
+    }}
+    .label {{ color: var(--muted); }}
+    .val {{ font-weight: 600; color: var(--text); }}
+    .actions {{
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }}
+    a.btn {{
+      text-decoration: none;
+      text-align: center;
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }}
+    a.btn:hover {{ transform: translateY(-1px); opacity: 0.92; }}
+    .btn-primary {{
+      background: var(--emerald);
+      color: #052e16;
+    }}
+    .btn-secondary {{
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }}
+    .footer {{
+      margin-top: 18px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }}
+    code {{
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid var(--border);
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: #34d399;
+    }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <div class="brand">
+        <div class="logo">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+            <path d="M2 17l10 5 10-5"/>
+            <path d="M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Soleil API</h1>
+          <div class="sub">EFSB Monitoring Backend &middot; Brgy. Wawa, Lumban, Laguna</div>
+        </div>
+      </div>
+      <span class="pill ok"><span class="dot"></span> Online</span>
+    </div>
+
+    <div class="rows">
+      <div class="row">
+        <span class="label">Service</span>
+        <span class="val">EFSB Monitoring API</span>
+      </div>
+      <div class="row">
+        <span class="label">Edge Impulse</span>
+        <span>{ei_badge}</span>
+      </div>
+      <div class="row">
+        <span class="label">Target Label</span>
+        <span class="val">{TARGET_LABEL}</span>
+      </div>
+      <div class="row">
+        <span class="label">Confidence Threshold</span>
+        <span class="val">{CONFIDENCE_THRESHOLD:.0%}</span>
+      </div>
+    </div>
+
+    <div class="actions">
+      <a class="btn btn-primary" href="/docs">Open API Docs</a>
+      <a class="btn btn-secondary" href="/api/summary">View JSON Summary</a>
+    </div>
+
+    <div class="footer">
+      ESP32-CAM uploads saved directly at <code>/api/capture</code>
+    </div>
+  </div>
+</body>
+</html>"""
 
 
 # ---------------------------------------------------------------------------
